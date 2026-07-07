@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JoyBrowser - Console Web</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&display=swap');
+
+        :root {
+            --bg-color: #0f1015;
+            --bg-gradient: linear-gradient(180deg, #1a1c23 0%, #0f1015 100%);
+            --accent: #00ffcc;
+            --accent-glow: rgba(0, 255, 204, 0.5);
+            --surface: #1a1c23;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--bg-gradient);
+            color: white;
+            font-family: 'Rajdhani', sans-serif;
+            overflow: hidden; /* Esconde barra de rolagem padrão do PC */
+            user-select: none;
+        }
+
+        /* Cursor Virtual do Controle */
+        #virtual-cursor {
+            width: 20px;
+            height: 20px;
+            background-color: var(--accent);
+            border-radius: 50%;
+            position: absolute;
+            pointer-events: none;
+            z-index: 9999;
+            box-shadow: 0 0 15px var(--accent);
+            transition: transform 0.1s;
+            display: none;
+            transform: translate(-50%, -50%);
+        }
+        #virtual-cursor.clicking {
+            transform: translate(-50%, -50%) scale(0.7);
+            background-color: white;
+        }
+
+        /* --- TELA INICIAL (Estilo Netflix) --- */
+        #home-view {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            overflow-y: auto; /* Rolagem por JS */
+            padding-bottom: 100px;
+            display: none;
+            z-index: 10;
+            scroll-behavior: smooth;
+        }
+        #home-view.active { display: block; }
+        
+        /* Ocultar barra de rolagem nativa no Home View */
+        #home-view::-webkit-scrollbar { display: none; }
+        
+        .slider-section { margin-bottom: 40px; margin-top: 20px; }
+        .section-title { font-size: 24px; font-weight: 700; margin-left: 50px; margin-bottom: 15px; color: #fff; }
+        
+        .slider-row {
+            display: flex;
+            gap: 20px;
+            padding: 20px 50px;
+            overflow-x: hidden;
+            scroll-behavior: smooth;
+        }
+        
+        .slide-card {
+            flex: 0 0 auto;
+            width: 280px;
+            height: 160px;
+            background: #2a2d36;
+            border-radius: 12px;
+            border: 4px solid transparent;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+        
+        .slide-card img {
+            width: 100%; height: 100%; object-fit: cover; opacity: 0.7; transition: opacity 0.3s;
+        }
+        
+        .card-info {
+            position: absolute; bottom: 0; left: 0; width: 100%;
+            padding: 15px; background: linear-gradient(to top, rgba(0,0,0,0.9), transparent);
+        }
+        
+        /* Foco do Gamepad */
+        .slide-card.focused {
+            border-color: var(--accent);
+            transform: scale(1.15);
+            box-shadow: 0 15px 30px var(--accent-glow);
+            z-index: 5;
+        }
+        .slide-card.focused img { opacity: 1; }
+
+        /* --- NAVEGADOR IFRAME --- */
+        #browser-view {
+            width: 100%; height: 100vh; border: none; background-color: white;
+            transition: filter 0.3s; display: none;
+        }
+
+        /* --- PLAYER DE MÍDIA --- */
+        #internal-media {
+            display: none; width: 100%; height: 100%; background: black;
+            flex-direction: column; justify-content: center; align-items: center; position: relative;
+        }
+        #internal-media.active { display: flex; }
+        video { width: 90%; max-width: 1200px; border-radius: 10px; box-shadow: 0 0 30px rgba(0,255,204,0.1); }
+        .media-controls-hint { position: absolute; bottom: 50px; color: #ccc; font-size: 18px; }
+
+        /* Filtro de desfoque para menus sobrepostos */
+        .blurred { filter: blur(10px) brightness(0.5); pointer-events: none; }
+
+        /* --- MENUS E OVERLAYS --- */
+        #keyboard-overlay {
+            position: absolute; bottom: -500px; left: 50%; transform: translateX(-50%);
+            width: 90%; max-width: 800px; background: rgba(26, 28, 35, 0.95);
+            backdrop-filter: blur(10px); border: 2px solid #333; border-radius: 20px 20px 0 0;
+            padding: 20px; z-index: 1000; transition: bottom 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        #keyboard-overlay.active { bottom: 0; }
+
+        .key-row { display: flex; justify-content: center; gap: 8px; margin-bottom: 8px; }
+        .key {
+            background: #2a2d36; border: 2px solid transparent; border-radius: 8px;
+            padding: 15px 20px; font-size: 20px; font-weight: bold; text-align: center; min-width: 50px;
+        }
+        .key.focused { background: var(--accent); color: black; border-color: white; transform: scale(1.1); box-shadow: 0 0 15px var(--accent-glow); }
+
+        #search-bar {
+            position: absolute; top: -100px; left: 50%; transform: translateX(-50%);
+            width: 80%; max-width: 600px; background: var(--surface); padding: 15px 25px;
+            border-radius: 30px; display: flex; align-items: center; z-index: 1000;
+            transition: top 0.3s; border: 2px solid var(--accent); box-shadow: 0 5px 20px rgba(0,0,0,0.8);
+        }
+        #search-bar.active { top: 20px; }
+        #url-input { background: transparent; border: none; color: white; font-size: 24px; width: 100%; outline: none; }
+
+        #tabs-overlay {
+            position: absolute; top: 0; left: -100%; width: 350px; height: 100%;
+            background: rgba(15, 16, 21, 0.95); backdrop-filter: blur(10px); border-right: 2px solid var(--accent);
+            z-index: 900; transition: left 0.3s; padding: 20px; display: flex; flex-direction: column; gap: 15px;
+        }
+        #tabs-overlay.active { left: 0; }
+        .tab-item { background: #2a2d36; padding: 15px; border-radius: 10px; border: 2px solid transparent; font-weight: 600; }
+        .tab-item.active-tab { border-color: var(--accent); }
+        .tab-item.focused { transform: scale(1.05); background: white; color: black; }
+
+        #toast {
+            position: absolute; top: 20px; right: 20px; background: var(--accent); color: black;
+            padding: 10px 20px; border-radius: 8px; font-weight: bold; opacity: 0; transition: opacity 0.3s; z-index: 9999;
+        }
+
+        .gamepad-hints {
+            position: absolute; bottom: 20px; right: 20px; display: flex; gap: 15px; z-index: 100;
+            background: rgba(0,0,0,0.8); padding: 10px 20px; border-radius: 30px; backdrop-filter: blur(5px);
+        }
+        .hint { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 14px;}
+        .btn-icon { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; justify-content: center; align-items: center; font-size: 14px; font-weight: bold; }
+        .btn-y { background: #ffd700; color: black; }
+        .btn-a { background: #32cd32; color: white; }
+        .btn-b { background: #ff4500; color: white; }
+        .btn-x { background: #1e90ff; color: white; }
+        .stick-icon { font-size: 18px; color: var(--accent); }
+    </style>
+</head>
+<body>
+
+    <!-- Aviso de Conexão -->
+    <div id="connection-overlay" class="absolute inset-0 bg-black bg-opacity-90 z-[10000] flex flex-col items-center justify-center">
+        <i class="fas fa-gamepad text-6xl text-gray-500 mb-4 animate-pulse"></i>
+        <h1 class="text-3xl font-bold mb-2">Conecte um Controle</h1>
+        <p class="text-gray-400">Pressione qualquer botão ou mova o analógico para iniciar.</p>
+    </div>
+
+    <!-- Cursor Virtual -->
+    <div id="virtual-cursor"></div>
+
+    <!-- TELA INICIAL (Sistema de Slides tipo Netflix) -->
+    <div id="home-view" class="active">
+        <div class="pt-12 pb-4 px-12 flex items-center gap-4">
+            <i class="fas fa-gamepad text-accent text-4xl"></i>
+            <h1 class="text-5xl font-bold">JoyBrowser</h1>
+        </div>
+        <p class="px-12 text-gray-400 mb-8">Navegação fluida. Use o Analógico Direito para rolar a página para baixo.</p>
+
+        <!-- Categoria 1 -->
+        <div class="slider-section">
+            <div class="section-title">Filmes em Destaque</div>
+            <div class="slider-row" id="row-0">
+                <div class="slide-card" data-url="internal://video">
+                    <img src="https://images.unsplash.com/photo-1536440136628-849c177e76a1?ixlib=rb-1.2.1&auto=format&fit=crop&w=600&q=80" alt="Movie">
+                    <div class="card-info"><h3 class="font-bold text-lg">Big Buck Bunny</h3><p class="text-sm text-accent">Assistir Agora</p></div>
+                </div>
+                <div class="slide-card" data-url="internal://video">
+                    <img src="https://images.unsplash.com/photo-1616530940355-351fabd9524b?ixlib=rb-1.2.1&auto=format&fit=crop&w=600&q=80" alt="Movie">
+                    <div class="card-info"><h3 class="font-bold text-lg">Ação Sem Limites</h3><p class="text-sm text-accent">Trailer</p></div>
+                </div>
+                <div class="slide-card" data-url="internal://video">
+                    <img src="https://images.unsplash.com/photo-1505686994434-e3cc5abf1330?ixlib=rb-1.2.1&auto=format&fit=crop&w=600&q=80" alt="Movie">
+                    <div class="card-info"><h3 class="font-bold text-lg">Sci-Fi Adventure</h3><p class="text-sm text-accent">Lançamento</p></div>
+                </div>
+                <div class="slide-card" data-url="internal://video">
+                    <img src="https://images.unsplash.com/photo-1440404653325-ab127d49abc1?ixlib=rb-1.2.1&auto=format&fit=crop&w=600&q=80" alt="Movie">
+                    <div class="card-info"><h3 class="font-bold text-lg">Cinema Clássico</h3><p class="text-sm text-accent">Drama</p></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Categoria 2 -->
+        <div class="slider-section">
+            <div class="section-title">Navegação na Web (Sites Compatíveis)</div>
+            <div class="slider-row" id="row-1">
+                <div class="slide-card" data-url="https://pt.wikipedia.org/wiki/Controle_de_jogo">
+                    <img src="https://images.unsplash.com/photo-1593305841991-05c297ba4575?ixlib=rb-1.2.1&auto=format&fit=crop&w=600&q=80" alt="Wiki">
+                    <div class="card-info"><h3 class="font-bold text-lg">Wikipedia</h3><p class="text-sm text-accent">Abrir Site</p></div>
+                </div>
+                <div class="slide-card" data-url="https://duckduckgo.com">
+                    <img src="https://images.unsplash.com/photo-1558494949-ef010cbdcc31?ixlib=rb-1.2.1&auto=format&fit=crop&w=600&q=80" alt="Search">
+                    <div class="card-info"><h3 class="font-bold text-lg">Buscador Web</h3><p class="text-sm text-accent">Abrir Site</p></div>
+                </div>
+                <div class="slide-card" data-url="https://www.bing.com">
+                    <img src="https://images.unsplash.com/photo-1451187580459-43490279c0fa?ixlib=rb-1.2.1&auto=format&fit=crop&w=600&q=80" alt="Bing">
+                    <div class="card-info"><h3 class="font-bold text-lg">Bing</h3><p class="text-sm text-accent">Abrir Site</p></div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Categoria 3 (Para demonstrar rolagem) -->
+        <div class="slider-section">
+            <div class="section-title">Mais Conteúdos (Role para baixo)</div>
+            <div class="slider-row" id="row-2">
+                <div class="slide-card" data-url="internal://video"><img src="https://images.unsplash.com/photo-1518676590629-3dcbd9c5a5c9?ixlib=rb-1.2.1&auto=format&fit=crop&w=600&q=80"><div class="card-info"><h3 class="font-bold text-lg">Documentários</h3></div></div>
+                <div class="slide-card" data-url="internal://video"><img src="https://images.unsplash.com/photo-1511512578047-dfb367046420?ixlib=rb-1.2.1&auto=format&fit=crop&w=600&q=80"><div class="card-info"><h3 class="font-bold text-lg">Jogos</h3></div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navegador / Iframes -->
+    <iframe id="browser-view" src=""></iframe>
+
+    <!-- Player de Vídeo Interno -->
+    <div id="internal-media">
+        <video id="demo-video" src="https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4" loop></video>
+        <div class="media-controls-hint flex gap-4 bg-gray-900 bg-opacity-90 p-4 rounded-xl border border-gray-700">
+            <span class="text-white"><i class="fas fa-arrow-left"></i> -10s</span>
+            <span class="text-accent font-bold"><span class="btn-icon btn-a mx-1">A</span> Play/Pause</span>
+            <span class="text-white">+10s <i class="fas fa-arrow-right"></i></span>
+            <span class="text-gray-400 ml-4 border-l border-gray-600 pl-4"><span class="btn-icon btn-b mx-1">B</span> Sair</span>
+        </div>
+    </div>
+
+    <!-- Barra de Pesquisa -->
+    <div id="search-bar">
+        <i class="fas fa-search text-accent text-2xl mr-3"></i>
+        <input type="text" id="url-input" placeholder="Pesquisar site (ex: google.com)" readonly>
+    </div>
+
+    <!-- Teclado Virtual -->
+    <div id="keyboard-overlay">
+        <div id="keyboard-keys"></div>
+    </div>
+
+    <!-- Gerenciador de Abas -->
+    <div id="tabs-overlay">
+        <h2 class="text-2xl font-bold text-accent mb-4 border-b border-gray-700 pb-2"><i class="fas fa-layer-group"></i> Abas Abertas</h2>
+        <div id="tabs-list" class="flex flex-col gap-2"></div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast">Notificação</div>
+
+    <!-- Dicas de Botões -->
+    <div class="gamepad-hints">
+        <div class="hint"><i class="fas fa-arrows-alt-v stick-icon"></i> Rolar</div>
+        <div class="hint"><span class="btn-icon btn-y">Y</span> Buscar</div>
+        <div class="hint"><span class="btn-icon btn-x">X</span> Abas</div>
+        <div class="hint"><span class="btn-icon btn-a">A</span> OK</div>
+        <div class="hint"><span class="btn-icon btn-b">B</span> Voltar</div>
+    </div>
+
+    <script>
+        // Sistema de Estados
+        const STATE = {
+            HOME: 0,     // Netflix style UI
+            BROWSER: 1,  // Navegando em site
+            SEARCH: 2,   // Teclado
+            TABS: 3,     // Menu de abas
+            MEDIA: 4     // Assistindo vídeo
+        };
+
+        let currentState = STATE.HOME;
+        let gamepadConnected = false;
+        
+        // Cursor
+        let cursorX = window.innerWidth / 2;
+        let cursorY = window.innerHeight / 2;
+        const cursorSpeed = 15;
+
+        // Variáveis de Navegação HOME (Netflix Style)
+        let homeRow = 0;
+        let homeCols = [0, 0, 0]; // Guarda a posição selecionada em cada linha
+        const maxRows = 3;
+
+        // Teclado Virtual
+        const keyboardLayout = [
+            ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'],
+            ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'BACK'],
+            ['Z', 'X', 'C', 'V', 'B', 'N', 'M', '.', '/', 'ENTER'],
+            ['SPACE']
+        ];
+        let kbRow = 0; let kbCol = 0;
+
+        // Sistema de Abas
+        let tabs = [
+            { id: 'home', url: 'internal://home', title: 'Página Inicial (Menu)' }
+        ];
+        let activeTabId = 'home';
+        let tabFocusIndex = 0;
+
+        // DOM Elements
+        const el = {
+            cursor: document.getElementById('virtual-cursor'),
+            searchBar: document.getElementById('search-bar'),
+            keyboard: document.getElementById('keyboard-overlay'),
+            urlInput: document.getElementById('url-input'),
+            browser: document.getElementById('browser-view'),
+            home: document.getElementById('home-view'),
+            tabs: document.getElementById('tabs-overlay'),
+            media: document.getElementById('internal-media'),
+            video: document.getElementById('demo-video'),
+            conn: document.getElementById('connection-overlay')
+        };
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.style.opacity = '1';
+            setTimeout(() => { toast.style.opacity = '0'; }, 3000);
+        }
+
+        // --- RENDERIZAÇÃO DA UI ---
+        function renderKeyboard() {
+            const container = document.getElementById('keyboard-keys');
+            container.innerHTML = '';
+            keyboardLayout.forEach((row, rIdx) => {
+                const divRow = document.createElement('div');
+                divRow.className = 'key-row';
+                row.forEach((key, cIdx) => {
+                    const divKey = document.createElement('div');
+                    divKey.className = 'key'; divKey.id = `key-${rIdx}-${cIdx}`;
+                    if (key === 'BACK') { divKey.innerHTML = '<i class="fas fa-backspace"></i>'; divKey.style.background = '#ff4500'; }
+                    else if (key === 'ENTER') { divKey.innerHTML = '<i class="fas fa-search"></i> Ir'; divKey.style.background = 'var(--accent)'; divKey.style.color = 'black'; }
+                    else if (key === 'SPACE') { divKey.innerHTML = 'ESPAÇO'; divKey.style.width = '300px'; }
+                    else { divKey.textContent = key; }
+                    divRow.appendChild(divKey);
+                });
+                container.appendChild(divRow);
+            });
+        }
+
+        function updateKeyboardFocus() {
+            document.querySelectorAll('.key').forEach(k => k.classList.remove('focused'));
+            kbCol = Math.min(kbCol, keyboardLayout[kbRow].length - 1);
+            document.getElementById(`key-${kbRow}-${kbCol}`).classList.add('focused');
+        }
+
+        function renderTabs() {
+            const list = document.getElementById('tabs-list');
+            list.innerHTML = '';
+            tabs.forEach((tab, index) => {
+                const div = document.createElement('div');
+                div.className = `tab-item ${tab.id === activeTabId ? 'active-tab' : ''}`;
+                div.id = `tab-${index}`;
+                div.innerHTML = `<div class="truncate text-sm text-gray-400">${tab.url}</div><div class="truncate text-lg">${tab.title}</div>`;
+                list.appendChild(div);
+            });
+            updateTabFocus();
+        }
+
+        function updateTabFocus() {
+            document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('focused'));
+            const active = document.getElementById(`tab-${tabFocusIndex}`);
+            if (active) active.classList.add('focused');
+        }
+
+        // Atualiza a navegação estilo Netflix
+        function updateHomeFocus() {
+            document.querySelectorAll('.slide-card').forEach(c => c.classList.remove('focused'));
+            const rowEl = document.getElementById(`row-${homeRow}`);
+            if(rowEl) {
+                const cards = rowEl.querySelectorAll('.slide-card');
+                if(cards.length > 0) {
+                    homeCols[homeRow] = Math.min(homeCols[homeRow], cards.length - 1);
+                    const focusedCard = cards[homeCols[homeRow]];
+                    focusedCard.classList.add('focused');
+                    
+                    // Centraliza o card na tela suavemente (efeito Netflix)
+                    focusedCard.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+                }
+            }
+        }
+
+        // --- CONTROLE DE ESTADOS E ABAS ---
+        function setUIState(newState) {
+            currentState = newState;
+            
+            // Remove Blur
+            el.home.classList.remove('blurred');
+            el.browser.classList.remove('blurred');
+            el.media.classList.remove('blurred');
+            
+            // Esconder elementos
+            el.searchBar.classList.remove('active');
+            el.keyboard.classList.remove('active');
+            el.tabs.classList.remove('active');
+            el.cursor.style.display = 'none';
+
+            if (newState === STATE.SEARCH) {
+                el.searchBar.classList.add('active');
+                el.keyboard.classList.add('active');
+                el.home.classList.add('blurred');
+                el.browser.classList.add('blurred');
+                el.media.classList.add('blurred');
+                updateKeyboardFocus();
+            } else if (newState === STATE.TABS) {
+                el.tabs.classList.add('active');
+                el.home.classList.add('blurred');
+                el.browser.classList.add('blurred');
+                el.media.classList.add('blurred');
+                tabFocusIndex = tabs.findIndex(t => t.id === activeTabId);
+                updateTabFocus();
+            } else if (newState === STATE.HOME) {
+                updateHomeFocus();
+            } else if (newState === STATE.BROWSER || newState === STATE.MEDIA) {
+                el.cursor.style.display = 'block';
+            }
+        }
+
+        function loadTab(tabId) {
+            const tab = tabs.find(t => t.id === tabId);
+            if (!tab) return;
+            activeTabId = tabId;
+            
+            el.home.classList.remove('active');
+            el.browser.style.display = 'none';
+            el.media.classList.remove('active');
+
+            if (tab.url === 'internal://home') {
+                el.home.classList.add('active');
+                setUIState(STATE.HOME);
+            } else if (tab.url === 'internal://video') {
+                el.media.classList.add('active');
+                setUIState(STATE.MEDIA);
+            } else {
+                el.browser.style.display = 'block';
+                el.browser.src = tab.url;
+                setUIState(STATE.BROWSER);
+            }
+            renderTabs();
+        }
+
+        function createAndLoadTab(url, title) {
+            const newTab = { id: Date.now().toString(), url: url, title: title };
+            tabs.push(newTab);
+            loadTab(newTab.id);
+        }
+
+        // --- LÓGICA DO GAMEPAD ---
+        let lastButtonState = {};
+        let dpadCooldown = false;
+
+        function handleGamepadInput() {
+            const gamepads = navigator.getGamepads();
+            if (!gamepads || !gamepads[0]) return;
+            const gp = gamepads[0];
+            
+            if (!gamepadConnected) {
+                gamepadConnected = true;
+                el.conn.style.display = 'none';
+                setUIState(STATE.HOME);
+                showToast("Controle Conectado! Use o D-Pad para navegar.");
+            }
+
+            // Função helper para botões (Pressionar uma vez)
+            const isPressed = (idx) => {
+                if (gp.buttons[idx].pressed && !lastButtonState[idx]) { lastButtonState[idx] = true; return true; }
+                if (!gp.buttons[idx].pressed) lastButtonState[idx] = false;
+                return false;
+            };
+
+            const getDpad = () => {
+                if (dpadCooldown) return null;
+                const up = gp.buttons[12]?.pressed; const down = gp.buttons[13]?.pressed;
+                const left = gp.buttons[14]?.pressed; const right = gp.buttons[15]?.pressed;
+                if (up||down||left||right) {
+                    dpadCooldown = true; setTimeout(() => { dpadCooldown = false; }, 180); // Velocidade do D-pad
+                    if(up) return 'UP'; if(down) return 'DOWN'; if(left) return 'LEFT'; if(right) return 'RIGHT';
+                }
+                return null;
+            };
+
+            // --- BOTÕES GLOBAIS ---
+            if (isPressed(3)) { // Botão Y (Pesquisar)
+                if (currentState !== STATE.SEARCH) { el.urlInput.value = ''; setUIState(STATE.SEARCH); }
+            }
+            if (isPressed(2)) { // Botão X (Abas)
+                if (currentState !== STATE.TABS) setUIState(STATE.TABS); else loadTab(activeTabId);
+            }
+
+            // --- LÓGICA ANALÓGICA ---
+            // Analógico Esquerdo: Cursor
+            if (currentState === STATE.BROWSER || currentState === STATE.MEDIA) {
+                const lx = gp.axes[0]; const ly = gp.axes[1];
+                if (Math.abs(lx) > 0.1) cursorX += lx * cursorSpeed;
+                if (Math.abs(ly) > 0.1) cursorY += ly * cursorSpeed;
+                cursorX = Math.max(0, Math.min(window.innerWidth, cursorX));
+                cursorY = Math.max(0, Math.min(window.innerHeight, cursorY));
+                el.cursor.style.left = `${cursorX}px`; el.cursor.style.top = `${cursorY}px`;
+            }
+
+            // Analógico Direito: Rolagem da Página (Scroll)
+            const ry = gp.axes[3]; // Eixo Y do analógico direito
+            if (Math.abs(ry) > 0.15) {
+                if (currentState === STATE.HOME) {
+                    // Rola a interface inicial estilo Netflix para cima/baixo suavemente
+                    el.home.scrollTop += ry * 15;
+                } else if (currentState === STATE.BROWSER) {
+                    // Para sites externos (Iframes), tentamos rolar a janela principal, 
+                    // mas regras de segurança (CORS) impedem rolar o iframe nativamente por JS puro em alguns casos.
+                    window.scrollBy(0, ry * 15);
+                }
+            }
+
+            // --- LÓGICA DE ESTADOS ESPECÍFICA ---
+            const dpad = getDpad();
+
+            if (currentState === STATE.HOME) {
+                if (dpad === 'UP') homeRow = Math.max(0, homeRow - 1);
+                if (dpad === 'DOWN') homeRow = Math.min(maxRows - 1, homeRow + 1);
+                if (dpad === 'LEFT') homeCols[homeRow] = Math.max(0, homeCols[homeRow] - 1);
+                if (dpad === 'RIGHT') {
+                    const maxCards = document.getElementById(`row-${homeRow}`).querySelectorAll('.slide-card').length;
+                    homeCols[homeRow] = Math.min(maxCards - 1, homeCols[homeRow] + 1);
+                }
+                if (dpad) updateHomeFocus();
+
+                if (isPressed(0)) { // Botão A - Abre o conteúdo do Card
+                    const rowEl = document.getElementById(`row-${homeRow}`);
+                    const focusedCard = rowEl.querySelectorAll('.slide-card')[homeCols[homeRow]];
+                    const targetUrl = focusedCard.getAttribute('data-url');
+                    createAndLoadTab(targetUrl, targetUrl.includes('internal') ? 'Filme' : targetUrl);
+                }
+            }
+            else if (currentState === STATE.SEARCH) {
+                if (dpad === 'UP') kbRow = Math.max(0, kbRow - 1);
+                if (dpad === 'DOWN') kbRow = Math.min(keyboardLayout.length - 1, kbRow + 1);
+                if (dpad === 'LEFT') kbCol = Math.max(0, kbCol - 1);
+                if (dpad === 'RIGHT') kbCol += 1; // Limitado no updateKeyboardFocus
+                if (dpad) updateKeyboardFocus();
+
+                if (isPressed(0)) { // Botão A - Digitar
+                    const key = keyboardLayout[kbRow][kbCol];
+                    if (key === 'BACK') el.urlInput.value = el.urlInput.value.slice(0, -1);
+                    else if (key === 'ENTER') {
+                        let q = el.urlInput.value.trim();
+                        if (q) {
+                            // Tenta formatar URL ou usar buscador
+                            let url = q.includes('.') && !q.includes(' ') ? 
+                                      (q.startsWith('http') ? q : `https://${q}`) : 
+                                      `https://duckduckgo.com/?q=${encodeURIComponent(q)}`;
+                            createAndLoadTab(url, q);
+                        }
+                    } 
+                    else if (key === 'SPACE') el.urlInput.value += ' ';
+                    else el.urlInput.value += key.toLowerCase();
+                }
+                if (isPressed(1)) { // Botão B - Voltar/Apagar
+                    if (el.urlInput.value.length > 0) el.urlInput.value = el.urlInput.value.slice(0, -1);
+                    else loadTab(activeTabId);
+                    lastButtonState[1] = true;
+                }
+            } 
+            else if (currentState === STATE.TABS) {
+                if (dpad === 'UP') tabFocusIndex = Math.max(0, tabFocusIndex - 1);
+                if (dpad === 'DOWN') tabFocusIndex = Math.min(tabs.length - 1, tabFocusIndex + 1);
+                if (dpad) updateTabFocus();
+
+                if (isPressed(0)) loadTab(tabs[tabFocusIndex].id); // Seleciona aba
+                if (isPressed(1)) loadTab(activeTabId); // Fecha menu (Botão B)
+                if (isPressed(3) && tabs.length > 1) { // Botão Y - Fechar Aba
+                    if (tabs[tabFocusIndex].id !== 'home') { // Protege a home page
+                        tabs.splice(tabFocusIndex, 1);
+                        tabFocusIndex = Math.max(0, tabFocusIndex - 1);
+                        activeTabId = tabs[tabFocusIndex].id;
+                        renderTabs();
+                    } else {
+                        showToast("Não é possível fechar a página inicial.");
+                    }
+                    lastButtonState[3] = true;
+                }
+            }
+            else if (currentState === STATE.MEDIA) {
+                if (dpad === 'RIGHT') { el.video.currentTime += 10; showToast("Avançou 10s"); }
+                if (dpad === 'LEFT') { el.video.currentTime -= 10; showToast("Retrocedeu 10s"); }
+                if (isPressed(0)) { 
+                    el.video.paused ? el.video.play() : el.video.pause();
+                    showToast(el.video.paused ? "Pausado" : "Reproduzindo");
+                }
+                if (isPressed(1)) { // Voltar pro menu (B)
+                    el.video.pause();
+                    loadTab('home'); 
+                }
+            }
+            else if (currentState === STATE.BROWSER) {
+                if (isPressed(0)) {
+                    el.cursor.classList.add('clicking');
+                    setTimeout(() => el.cursor.classList.remove('clicking'), 150);
+                    showToast("Clique enviado.");
+                }
+                if (isPressed(1)) { // Botão B - Voltar para Home
+                    loadTab('home');
+                }
+            }
+        }
+
+        function gameLoop() {
+            handleGamepadInput();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Inicialização
+        renderKeyboard();
+        renderTabs();
+        gameLoop();
+
+    </script>
+</body>
+</html>
